@@ -73,7 +73,7 @@ final class Config {
     final Map<String, String> launchActions;
     /** Package to the name its tile shows instead of the app's label (config.xml, app_labels). */
     final Map<String, String> appLabels;
-    /** shelf_channels: "package=Channel name" keeps that app's top-shelf row to the one preview channel (ContinueShelf). */
+    /** shelf_channels: "package=Continue|Channel name" keeps that app's top-shelf row to those rows, in order (ContinueShelf). */
     final Map<String, String> shelfChannels;
     /** Package to a bundled banner_* drawable its tile shows instead of the app's art (config.xml, app_banners). */
     final Map<String, String> appBanners;

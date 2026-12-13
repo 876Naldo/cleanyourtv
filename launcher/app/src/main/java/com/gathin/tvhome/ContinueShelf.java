@@ -21,6 +21,7 @@ final class ContinueShelf {
     private ContinueShelf() {}
 
     static final int MAX_ITEMS = 10;
+    private static final int MAX_PER_ROW = 8;
     private static final long MAX_AGE_MS = 120L * 24 * 3600 * 1000;
 
     static final class Item {
@@ -52,9 +53,12 @@ final class ContinueShelf {
             "last_playback_position_millis", "duration_millis", "browsable", "channel_id"};
     private static final String[] CHANNEL = {"_id", "display_name"};
 
+    /** In a shelf_channels list, the app's Watch Next rows rather than a preview channel. */
+    static final String CONTINUE = "Continue";
+
     /**
-     * Off the main thread: three provider queries. An app named in onlyChannel keeps just that preview channel's
-     * rows (matched by display name, case ignored) and none of its Watch Next rows.
+     * Off the main thread: three provider queries. An app named in onlyChannel keeps just the rows its value lists,
+     * "|"-separated and in that order: preview channel display names (case ignored) and CONTINUE for Watch Next.
      */
     static Map<String, List<Item>> load(Context context, Map<String, String> onlyChannel) {
         Map<String, List<Item>> byApp = new HashMap<>();
@@ -64,25 +68,50 @@ final class ContinueShelf {
         read(resolver, Uri.parse("content://android.media.tv/channel"), CHANNEL,
                 c -> channelNames.put(c.getLong(0), c.getString(1)));
         read(resolver, Uri.parse("content://android.media.tv/watch_next_program"), WATCH_NEXT, c -> {
-            if (onlyChannel.containsKey(c.getString(0))) return;
+            int pinned = position(onlyChannel.get(c.getString(0)), CONTINUE);
+            if (pinned == -2) return;
             long engaged = c.getLong(9);
             float progress = progress(c.getLong(10), c.getLong(11));
             if (engaged > 0 && now - engaged > MAX_AGE_MS) return;
             if (progress >= 0.95f) return;
             int type = c.isNull(8) ? 0 : c.getInt(8);
-            add(byApp, c, typeLabel(type), progress, type, engaged);
+            add(byApp, c, typeLabel(type), progress, pinned >= 0 ? pinned * 10 : type, engaged);
         });
         read(resolver, Uri.parse("content://android.media.tv/preview_program"), PREVIEW, c -> {
             if (!c.isNull(10) && c.getInt(10) == 0) return;
-            String wanted = onlyChannel.get(c.getString(0));
-            if (wanted != null && !wanted.equalsIgnoreCase(channelNames.get(c.getLong(11)))) return;
-            add(byApp, c, null, progress(c.getLong(8), c.getLong(9)), 10, 0);
+            int pinned = position(onlyChannel.get(c.getString(0)), channelNames.get(c.getLong(11)));
+            if (pinned == -2) return;
+            add(byApp, c, null, progress(c.getLong(8), c.getLong(9)), pinned >= 0 ? pinned * 10 : 10, 0);
         });
-        for (List<Item> items : byApp.values()) {
+        for (Map.Entry<String, List<Item>> app : byApp.entrySet()) {
+            List<Item> items = app.getValue();
             items.sort(Comparator.<Item>comparingInt(i -> i.rank).thenComparing(i -> -i.engaged));
-            if (items.size() > MAX_ITEMS) items.subList(MAX_ITEMS, items.size()).clear();
+            if (onlyChannel.containsKey(app.getKey())) capEachRow(items);
+            else if (items.size() > MAX_ITEMS) items.subList(MAX_ITEMS, items.size()).clear();
         }
         return byApp;
+    }
+
+    /** A pinned app shows several rows in one shelf, so each gets its own cap and none crowds out the next. */
+    private static void capEachRow(List<Item> sorted) {
+        int rank = Integer.MIN_VALUE;
+        int count = 0;
+        for (java.util.Iterator<Item> it = sorted.iterator(); it.hasNext(); ) {
+            Item item = it.next();
+            if (item.rank != rank) {
+                rank = item.rank;
+                count = 0;
+            }
+            if (++count > MAX_PER_ROW) it.remove();
+        }
+    }
+
+    /** Index of row in the "|"-separated list, -1 when there is no list, -2 when the list leaves it out. */
+    private static int position(String list, String row) {
+        if (list == null) return -1;
+        String[] rows = list.split("\\|");
+        for (int i = 0; i < rows.length; i++) if (rows[i].trim().equalsIgnoreCase(row)) return i;
+        return -2;
     }
 
     private interface Row {
