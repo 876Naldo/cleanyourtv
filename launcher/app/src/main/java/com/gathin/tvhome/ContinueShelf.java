@@ -86,6 +86,9 @@ final class ContinueShelf {
         for (Map.Entry<String, List<Item>> app : byApp.entrySet()) {
             List<Item> items = app.getValue();
             items.sort(Comparator.<Item>comparingInt(i -> i.rank).thenComparing(i -> -i.engaged));
+            // Apps put the same video in several channels; the first, higher-ranked row keeps it.
+            java.util.Set<String> seen = new java.util.HashSet<>();
+            items.removeIf(i -> !seen.add(i.intentUri));
             if (onlyChannel.containsKey(app.getKey())) capEachRow(items);
             else if (items.size() > MAX_ITEMS) items.subList(MAX_ITEMS, items.size()).clear();
         }
