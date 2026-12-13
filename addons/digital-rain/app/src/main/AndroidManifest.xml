@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- No permissions: everything is drawn on the box, nothing goes over the network. -->
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<!-- No network: everything is drawn on the box. WRITE_SETTINGS only sets the screensaver delay, once granted over ADB. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission android:name="android.permission.WRITE_SETTINGS"
+        tools:ignore="ProtectedPermissions" />
 
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
@@ -12,9 +16,9 @@
         android:label="@string/app_name"
         android:supportsRtl="false">
 
-        <!-- The tile, and the card on cleanyourtv's Home (docs/modules.md): the rain, at once, until Back. -->
+        <!-- The tile, and the card on cleanyourtv's Home (docs/modules.md): the settings over a live preview. -->
         <activity
-            android:name=".RainActivity"
+            android:name=".SettingsActivity"
             android:exported="true"
             android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen">
             <intent-filter>
@@ -28,6 +32,11 @@
             <meta-data android:name="com.gathin.tvhome.card" android:resource="@xml/module_card" />
         </activity>
 
+        <activity
+            android:name=".RainActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />
+
         <!-- The screensaver: Settings > Device Preferences > Screen saver > Digital Rain. -->
         <service
             android:name=".RainDream"
@@ -38,6 +47,7 @@
                 <action android:name="android.service.dreams.DreamService" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
+            <meta-data android:name="android.service.dream" android:resource="@xml/dream" />
         </service>
     </application>
 </manifest>
