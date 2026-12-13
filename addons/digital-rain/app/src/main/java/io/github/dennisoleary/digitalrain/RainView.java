@@ -17,9 +17,6 @@ import java.util.Random;
  */
 final class RainView extends View implements Choreographer.FrameCallback {
     private static final long FRAME_NS = 50_000_000L;           // 20 fps is plenty for rain and easy on the box
-    private static final int TRAIL = 0xFF00FF41;
-    private static final int HEAD = 0xFFD8FFD8;
-    private static final int DROPS_PER_COLUMN = 2;   // two streams can share a column, for a denser rain
     private static final String GLYPHS;
 
     static {
@@ -43,14 +40,23 @@ final class RainView extends View implements Choreographer.FrameCallback {
     private char[] lastGlyph;
     private boolean running;
     private long lastFrame;
+    private Look look;
 
     RainView(Context context) {
         super(context);
-        setBackgroundColor(0xFF000000);
         glyph.setTypeface(Typeface.MONOSPACE);
         glyph.setTextAlign(Paint.Align.CENTER);
-        fade.setColor(0x16000000);   // a little slower fade, so trails run longer
-        clear.setColor(0xFF000000);
+        setLook(Look.read(context));
+    }
+
+    /** Applies a new look at once, restarting the rain from an empty screen in the new colours. */
+    void setLook(Look look) {
+        this.look = look;
+        int bg = look.palette.background;
+        setBackgroundColor(bg);
+        fade.setColor((bg & 0x00FFFFFF) | 0x16000000);   // a little slower fade, so trails run longer
+        clear.setColor(bg);
+        if (getWidth() > 0 && getHeight() > 0) onSizeChanged(getWidth(), getHeight(), 0, 0);
     }
 
     void start() {
@@ -68,20 +74,20 @@ final class RainView extends View implements Choreographer.FrameCallback {
     @Override
     protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         if (w == 0 || h == 0) return;
-        cell = 12 * getResources().getDisplayMetrics().density;
+        cell = look.cellDp * getResources().getDisplayMetrics().density;
         glyph.setTextSize(cell * 0.92f);
         frame = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
         canvas = new Canvas(frame);
-        canvas.drawColor(0xFF000000);
+        canvas.drawColor(look.palette.background);
         columns = (int) Math.ceil(w / cell);
-        int drops = columns * DROPS_PER_COLUMN;
+        int drops = columns * look.dropsPerColumn;
         row = new float[drops];
         speed = new float[drops];
         lastRow = new int[drops];
         lastGlyph = new char[drops];
         int rows = (int) (h / cell);
         for (int c = 0; c < drops; c++) {
-            row[c] = -random.nextInt(rows * DROPS_PER_COLUMN);   // staggered start, so the screen fills over a few seconds
+            row[c] = -random.nextInt(rows * look.dropsPerColumn);   // staggered start, so the screen fills over a few seconds
             speed[c] = newSpeed();
             lastRow[c] = -1;
         }
@@ -99,7 +105,7 @@ final class RainView extends View implements Choreographer.FrameCallback {
     }
 
     private float newSpeed() {
-        return 0.35f + random.nextFloat() * 0.65f;
+        return (0.35f + random.nextFloat() * 0.65f) * look.speedScale;
     }
 
     private void step() {
@@ -109,7 +115,7 @@ final class RainView extends View implements Choreographer.FrameCallback {
             row[c] += speed[c];
             int r = (int) Math.floor(row[c]);
             if (r == lastRow[c]) continue;
-            if (lastRow[c] >= 0) draw(c % columns, lastRow[c], lastGlyph[c], TRAIL);   // the old head joins the trail
+            if (lastRow[c] >= 0) draw(c % columns, lastRow[c], lastGlyph[c], trail(c % columns));   // the old head joins the trail
             if (r >= rows) {
                 // Off the bottom: start again from the top after a short random pause.
                 row[c] = -random.nextInt(rows / 3 + 1);
@@ -119,7 +125,7 @@ final class RainView extends View implements Choreographer.FrameCallback {
             }
             if (r >= 0) {
                 char g = GLYPHS.charAt(random.nextInt(GLYPHS.length()));
-                draw(c % columns, r, g, HEAD);
+                draw(c % columns, r, g, look.palette.head);
                 lastRow[c] = r;
                 lastGlyph[c] = g;
             }
@@ -128,8 +134,14 @@ final class RainView extends View implements Choreographer.FrameCallback {
         for (int i = 0; i < row.length / 6; i++) {
             int c = random.nextInt(row.length);
             int r = lastRow[c] - 1 - random.nextInt(12);
-            if (r >= 0) draw(c % columns, r, GLYPHS.charAt(random.nextInt(GLYPHS.length())), TRAIL & 0x99FFFFFF);
+            if (r >= 0) draw(c % columns, r, GLYPHS.charAt(random.nextInt(GLYPHS.length())), trail(c % columns) & 0x99FFFFFF);
         }
+    }
+
+    /** Multi-colour palettes give each column its own colour, spread so neighbours differ. */
+    private int trail(int column) {
+        int[] trails = look.palette.trails;
+        return trails[(column * 7) % trails.length];
     }
 
     private void draw(int column, int r, char g, int colour) {
