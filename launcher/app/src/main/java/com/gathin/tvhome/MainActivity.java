@@ -64,6 +64,10 @@ import android.view.animation.AnimationUtils;
 import android.view.animation.LayoutAnimationController;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
+import java.net.URISyntaxException;
+import android.view.ViewOutlineProvider;
+import android.graphics.Outline;
+import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.RelativeLayout;
 import android.widget.PopupWindow;
@@ -545,6 +549,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         heroMeta = findViewById(R.id.heroMeta);
         heroDots = findViewById(R.id.heroDots);
         heroArt = findViewById(R.id.heroArt);
+        setUpContinueShelf();
         cinematic = cfg.cinematicHome;
         glowStyle = cfg.glowStyle;
         heroDotsShown = cfg.cinematicDots;
@@ -1128,6 +1133,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         super.onResume();
         resumed = true;
         inFront = true;
+        reloadShelf();
         // A festival that started or ended while Home was in the background: rebuild with or without it.
         if (festive != festival.active(LocalDate.now())) {
             recreate();
@@ -1429,6 +1435,161 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
 
     private TextView topTooltip;
 
+    // ---- Continue watching on the top shelf --------------------------------------------------------------
+
+    private HorizontalScrollView shelfScroll;
+    private LinearLayout shelfRow;
+    private PosterLoader posterLoader;
+    private Map<String, List<ContinueShelf.Item>> shelfData = new HashMap<>();
+    private String shelfPackage;
+    /** Where the shelf's bottom sits (above the dock), so it grows upwards when its cards fill in. */
+    private float heroAnchor = Float.NaN;
+
+    private void setUpContinueShelf() {
+        shelfScroll = findViewById(R.id.heroShelfScroll);
+        shelfRow = findViewById(R.id.heroShelf);
+        posterLoader = new PosterLoader(this);
+        int width = getResources().getDisplayMetrics().widthPixels - Math.round(2 * 68 * density);
+        shelfScroll.getLayoutParams().width = width;
+        hero.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            if (!Float.isNaN(heroAnchor) && b - t != ob - ot) hero.setY(heroAnchor - hero.getHeight());
+        });
+    }
+
+    private void reloadShelf() {
+        Context app = getApplicationContext();
+        new Thread(() -> {
+            Map<String, List<ContinueShelf.Item>> data = ContinueShelf.load(app);
+            runOnUiThread(() -> {
+                if (isDestroyed()) return;
+                shelfData = data;
+                if (shelfPackage != null) {
+                    String pkg = shelfPackage;
+                    shelfPackage = null;
+                    fillShelf(pkg);
+                }
+            });
+        }, "continue-shelf").start();
+    }
+
+    private void fillShelf(String pkg) {
+        if (pkg != null && pkg.equals(shelfPackage)) return;
+        shelfPackage = pkg;
+        shelfRow.removeAllViews();
+        List<ContinueShelf.Item> items = pkg == null ? null : shelfData.get(pkg);
+        if (items == null || items.isEmpty()) {
+            shelfScroll.setVisibility(View.GONE);
+            return;
+        }
+        for (int k = 0; k < items.size(); k++) shelfRow.addView(shelfCard(pkg, items.get(k), k, items.size()));
+        shelfScroll.scrollTo(0, 0);
+        shelfScroll.setVisibility(View.VISIBLE);
+    }
+
+    private View shelfCard(String pkg, ContinueShelf.Item item, int index, int count) {
+        int w = Math.round(176 * density), h = Math.round(99 * density);
+        float radius = 10 * density;
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setFocusable(true);
+        card.setClipChildren(false);
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(w, ViewGroup.LayoutParams.WRAP_CONTENT);
+        clp.setMarginEnd(Math.round(14 * density));
+        card.setLayoutParams(clp);
+
+        FrameLayout frame = new FrameLayout(this);
+        GradientDrawable placeholder = new GradientDrawable();
+        placeholder.setColor(0x33FFFFFF);
+        placeholder.setCornerRadius(radius);
+        frame.setBackground(placeholder);
+        frame.setOutlineProvider(new ViewOutlineProvider() {
+            @Override
+            public void getOutline(View view, Outline outline) {
+                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), radius);
+            }
+        });
+        frame.setClipToOutline(true);
+        ImageView poster = new ImageView(this);
+        poster.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        frame.addView(poster, new FrameLayout.LayoutParams(w, h));
+        if (item.progress > 0f) {
+            View track = new View(this);
+            track.setBackgroundColor(0x66000000);
+            frame.addView(track, new FrameLayout.LayoutParams(w, Math.round(4 * density), Gravity.BOTTOM));
+            View bar = new View(this);
+            bar.setBackgroundColor(0xFFFFFFFF);
+            frame.addView(bar, new FrameLayout.LayoutParams(Math.round(w * item.progress), Math.round(4 * density),
+                    Gravity.BOTTOM | Gravity.START));
+        }
+        GradientDrawable ring = new GradientDrawable();
+        ring.setCornerRadius(radius);
+        ring.setStroke(Math.round(3 * density), 0xFFFFFFFF);
+        card.addView(frame, new LinearLayout.LayoutParams(w, h));
+        posterLoader.load(item.poster, poster);
+
+        TextView title = new TextView(this);
+        title.setText(item.title);
+        title.setTextColor(0xF2FFFFFF);
+        title.setTextSize(14);
+        title.setTypeface(btnWifi.getTypeface());
+        title.setSingleLine(true);
+        title.setEllipsize(TextUtils.TruncateAt.END);
+        title.setPadding(Math.round(2 * density), Math.round(8 * density), 0, 0);
+        card.addView(title);
+        if (!TextUtils.isEmpty(item.subtitle)) {
+            TextView sub = new TextView(this);
+            sub.setText(item.subtitle);
+            sub.setTextColor(0x99FFFFFF);
+            sub.setTextSize(12);
+            sub.setSingleLine(true);
+            sub.setEllipsize(TextUtils.TruncateAt.END);
+            sub.setPadding(Math.round(2 * density), Math.round(2 * density), 0, 0);
+            card.addView(sub);
+        }
+
+        card.setOnFocusChangeListener((v, focused) -> {
+            frame.setForeground(focused ? ring : null);
+            v.animate().scaleX(focused ? 1.06f : 1f).scaleY(focused ? 1.06f : 1f)
+                    .setDuration(reducedMotion ? Motion.REDUCED_MS : 150).start();
+        });
+        card.setOnClickListener(v -> openShelfItem(pkg, item));
+        card.setOnKeyListener((v, keyCode, event) -> {
+            if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
+            switch (keyCode) {
+                case KeyEvent.KEYCODE_DPAD_DOWN:
+                    focusTile(lastFocused);
+                    return true;
+                case KeyEvent.KEYCODE_DPAD_UP:
+                    View top = btnInputs.getVisibility() == View.VISIBLE ? btnInputs : firstTopButton();
+                    top.requestFocus();
+                    return true;
+                case KeyEvent.KEYCODE_DPAD_LEFT:
+                    return index == 0;
+                case KeyEvent.KEYCODE_DPAD_RIGHT:
+                    return index == count - 1;
+                default:
+                    return false;
+            }
+        });
+        return card;
+    }
+
+    private void openShelfItem(String pkg, ContinueShelf.Item item) {
+        Intent i;
+        try {
+            i = item.intentUri.startsWith("intent:")
+                    ? Intent.parseUri(item.intentUri, Intent.URI_INTENT_SCHEME)
+                    : new Intent(Intent.ACTION_VIEW, Uri.parse(item.intentUri)).setPackage(pkg);
+        } catch (URISyntaxException e) {
+            i = getPackageManager().getLeanbackLaunchIntentForPackage(pkg);
+        }
+        if (i == null) return;
+        // An intent: URI is the app's own, but it may not name its package; keep it to the app that published it.
+        if (i.getPackage() == null && i.getComponent() == null) i.setPackage(pkg);
+        i.setSelector(null);
+        open(i);
+    }
+
     /** Names an icon-only top-bar button under it while it has focus (added in onCreate, removed in onDestroy). */
     private final ViewTreeObserver.OnGlobalFocusChangeListener tooltipFocusListener =
             (oldF, newF) -> showTopTooltip(newF);
@@ -1491,6 +1652,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         RemoteKeys.release(this);
         cancelHoldOk();
         if (gameDay != null) gameDay.shutdown();
+        if (posterLoader != null) posterLoader.shutdown();
         unregisterReceiver(packageReceiver);
         if (openOnStartOnWake) unregisterReceiver(wakeReceiver);
         if (waitingForStorage) {
@@ -2032,7 +2194,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private void showHero(int position, float dockTopInRoot) {
         String label = adapter.labelAt(position);
         int color = adapter.ambientColorAt(position);
-        float y = dockTopInRoot - 14 * density - 26 * density - hero.getHeight();
+        heroAnchor = dockTopInRoot - 14 * density - 26 * density;
+        float y = heroAnchor - hero.getHeight();
         boolean changed = !label.contentEquals(heroName.getText());
         if (cinematic && heroArtAlpha > 0f) showHeroArt(position);
 
@@ -2100,6 +2263,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     /** The shelf's text for this dock app: its name and, on the cinematic shelf, "Last opened" and the dots. */
     private void fillHero(int position, String label) {
         heroName.setText(label);
+        fillShelf(adapter.packageAt(position));
         if (!cinematic) return;
         updateHeroMeta(position);
         updateHeroDots(position);
@@ -2582,6 +2746,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                     rtlAppGrid, keyCode == KeyEvent.KEYCODE_DPAD_LEFT);
         }
         if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
+            if (position < COLUMNS && shelfRow.getChildCount() > 0 && shelfScroll.getVisibility() == View.VISIBLE) {
+                shelfRow.getChildAt(0).requestFocus();
+                return true;
+            }
             if (position < COLUMNS) return false;          // dock row: let focus move to the top bar
             target = position - COLUMNS;
         } else {
