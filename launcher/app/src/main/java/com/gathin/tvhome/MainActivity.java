@@ -962,6 +962,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         // Hide the glass when focus leaves the tiles.
         // Taken off in onDestroy: recreate() keeps the window, and a listener left on it held every earlier Home.
         getWindow().getDecorView().getViewTreeObserver().addOnGlobalFocusChangeListener(glassFocusListener);
+        getWindow().getDecorView().getViewTreeObserver().addOnGlobalFocusChangeListener(tooltipFocusListener);
 
         packageFilter.addAction(Intent.ACTION_PACKAGE_ADDED);
         packageFilter.addAction(Intent.ACTION_PACKAGE_REMOVED);
@@ -1426,6 +1427,50 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         if (!onTile) hideGlass();
     };
 
+    private TextView topTooltip;
+
+    /** Names an icon-only top-bar button under it while it has focus (added in onCreate, removed in onDestroy). */
+    private final ViewTreeObserver.OnGlobalFocusChangeListener tooltipFocusListener =
+            (oldF, newF) -> showTopTooltip(newF);
+
+    private void showTopTooltip(View focused) {
+        boolean iconOnly = focused instanceof TextView && focused.getParent() == findViewById(R.id.topButtons)
+                && TextUtils.isEmpty(((TextView) focused).getText());
+        CharSequence label = iconOnly ? focused.getContentDescription() : null;
+        if (TextUtils.isEmpty(label)) {
+            if (topTooltip != null) topTooltip.animate().alpha(0f).setDuration(120).start();
+            return;
+        }
+        ViewGroup content = findViewById(android.R.id.content);
+        if (topTooltip == null) {
+            topTooltip = new TextView(this);
+            topTooltip.setTextColor(0xFFFFFFFF);
+            topTooltip.setTextSize(14);
+            topTooltip.setTypeface(btnWifi.getTypeface());
+            int padH = Math.round(12 * density), padV = Math.round(5 * density);
+            topTooltip.setPadding(padH, padV, padH, padV);
+            GradientDrawable bg = new GradientDrawable();
+            bg.setColor(0xD9202024);
+            bg.setCornerRadius(10 * density);
+            topTooltip.setBackground(bg);
+            topTooltip.setAlpha(0f);
+            content.addView(topTooltip, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
+        topTooltip.setText(label);
+        topTooltip.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
+        int[] at = new int[2];
+        int[] origin = new int[2];
+        focused.getLocationInWindow(at);
+        content.getLocationInWindow(origin);
+        float margin = 16 * density;
+        float x = at[0] - origin[0] + (focused.getWidth() - topTooltip.getMeasuredWidth()) / 2f;
+        x = Math.max(margin, Math.min(x, content.getWidth() - topTooltip.getMeasuredWidth() - margin));
+        topTooltip.setTranslationX(x);
+        topTooltip.setTranslationY(at[1] - origin[1] + focused.getHeight() + 10 * density);
+        topTooltip.animate().alpha(1f).setDuration(reducedMotion ? Motion.REDUCED_MS : 160).start();
+    }
+
     private void onStorageMounted() {
         if (!waitingForStorage) return;
         waitingForStorage = false;
@@ -1439,7 +1484,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     protected void onDestroy() {
         super.onDestroy();
         ViewTreeObserver tree = getWindow().getDecorView().getViewTreeObserver();
-        if (tree.isAlive()) tree.removeOnGlobalFocusChangeListener(glassFocusListener);
+        if (tree.isAlive()) {
+            tree.removeOnGlobalFocusChangeListener(glassFocusListener);
+            tree.removeOnGlobalFocusChangeListener(tooltipFocusListener);
+        }
         RemoteKeys.release(this);
         cancelHoldOk();
         if (gameDay != null) gameDay.shutdown();
