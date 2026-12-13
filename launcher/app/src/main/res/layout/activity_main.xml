@@ -162,6 +162,8 @@
             android:clipToPadding="false"
             android:paddingTop="6dp"
             android:paddingBottom="6dp"
+            android:requiresFadingEdge="horizontal"
+            android:fadingEdgeLength="110dp"
             android:scrollbars="none"
             android:visibility="gone">
 

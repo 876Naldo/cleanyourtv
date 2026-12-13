@@ -49,14 +49,22 @@ final class ContinueShelf {
             "last_engagement_time_utc_millis", "last_playback_position_millis", "duration_millis"};
     private static final String[] PREVIEW = {"package_name", "title", "episode_title", "season_display_number",
             "episode_display_number", "poster_art_uri", "thumbnail_uri", "intent_uri",
-            "last_playback_position_millis", "duration_millis", "browsable"};
+            "last_playback_position_millis", "duration_millis", "browsable", "channel_id"};
+    private static final String[] CHANNEL = {"_id", "display_name"};
 
-    /** Off the main thread: two provider queries. */
-    static Map<String, List<Item>> load(Context context) {
+    /**
+     * Off the main thread: three provider queries. An app named in onlyChannel keeps just that preview channel's
+     * rows (matched by display name, case ignored) and none of its Watch Next rows.
+     */
+    static Map<String, List<Item>> load(Context context, Map<String, String> onlyChannel) {
         Map<String, List<Item>> byApp = new HashMap<>();
         ContentResolver resolver = context.getContentResolver();
         long now = System.currentTimeMillis();
+        Map<Long, String> channelNames = new HashMap<>();
+        read(resolver, Uri.parse("content://android.media.tv/channel"), CHANNEL,
+                c -> channelNames.put(c.getLong(0), c.getString(1)));
         read(resolver, Uri.parse("content://android.media.tv/watch_next_program"), WATCH_NEXT, c -> {
+            if (onlyChannel.containsKey(c.getString(0))) return;
             long engaged = c.getLong(9);
             float progress = progress(c.getLong(10), c.getLong(11));
             if (engaged > 0 && now - engaged > MAX_AGE_MS) return;
@@ -66,6 +74,8 @@ final class ContinueShelf {
         });
         read(resolver, Uri.parse("content://android.media.tv/preview_program"), PREVIEW, c -> {
             if (!c.isNull(10) && c.getInt(10) == 0) return;
+            String wanted = onlyChannel.get(c.getString(0));
+            if (wanted != null && !wanted.equalsIgnoreCase(channelNames.get(c.getLong(11)))) return;
             add(byApp, c, null, progress(c.getLong(8), c.getLong(9)), 10, 0);
         });
         for (List<Item> items : byApp.values()) {

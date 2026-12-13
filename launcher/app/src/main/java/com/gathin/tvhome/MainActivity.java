@@ -549,6 +549,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         heroMeta = findViewById(R.id.heroMeta);
         heroDots = findViewById(R.id.heroDots);
         heroArt = findViewById(R.id.heroArt);
+        shelfChannels = cfg.shelfChannels;
         setUpContinueShelf();
         cinematic = cfg.cinematicHome;
         glowStyle = cfg.glowStyle;
@@ -1442,6 +1443,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private PosterLoader posterLoader;
     private Map<String, List<ContinueShelf.Item>> shelfData = new HashMap<>();
     private String shelfPackage;
+    private Map<String, String> shelfChannels = new HashMap<>();
     /** Where the shelf's bottom sits (above the dock), so it grows upwards when its cards fill in. */
     private float heroAnchor = Float.NaN;
 
@@ -1449,8 +1451,13 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         shelfScroll = findViewById(R.id.heroShelfScroll);
         shelfRow = findViewById(R.id.heroShelf);
         posterLoader = new PosterLoader(this);
-        int width = getResources().getDisplayMetrics().widthPixels - Math.round(2 * 68 * density);
-        shelfScroll.getLayoutParams().width = width;
+        // Full screen width, shifted back over hero's start margin, so cards fade out at the screen's edges.
+        int inset = Math.round(68 * density);
+        shelfScroll.getLayoutParams().width = getResources().getDisplayMetrics().widthPixels;
+        shelfScroll.setTranslationX(-inset);
+        // The inset goes on the row, not the scroll view: fading edges are drawn inside the scroll view's padding.
+        shelfRow.setPaddingRelative(inset, 0, inset, 0);
+        ((ViewGroup) hero).setClipChildren(false);
         hero.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
             if (!Float.isNaN(heroAnchor) && b - t != ob - ot) hero.setY(heroAnchor - hero.getHeight());
         });
@@ -1459,7 +1466,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private void reloadShelf() {
         Context app = getApplicationContext();
         new Thread(() -> {
-            Map<String, List<ContinueShelf.Item>> data = ContinueShelf.load(app);
+            Map<String, List<ContinueShelf.Item>> data = ContinueShelf.load(app, shelfChannels);
             runOnUiThread(() -> {
                 if (isDestroyed()) return;
                 shelfData = data;
